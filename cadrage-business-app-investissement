@@ -1,0 +1,170 @@
+# Cadrage business — Application de suivi d'investissement
+
+Document de référence avant développement. Version mise à jour le 16/07/2026.
+
+---
+
+## 1. Objectif
+
+Application web personnelle qui **conseille** (achat/vente/neutre) sur un portefeuille suivi
+d'actions, sans exécution automatique d'ordres. L'utilisateur achète et vend lui-même chez son
+courtier. Bilan chiffré prévu à **1 an** (échéance : juillet 2027).
+
+L'application couvre **deux modules distincts** :
+- un **socle ETF** existant, suivi passivement (sans signal)
+- une **poche actions individuelles**, pilotée par le modèle de scoring technique + fondamental
+
+---
+
+## 2. Module socle ETF (suivi passif)
+
+Portefeuille ETF existant de l'utilisateur, suivi uniquement en performance — **aucun signal
+d'achat/vente** n'est généré sur ce module.
+
+Composition actuelle (6 lignes) :
+- Amundi MSCI World Swap UCITS ETF EUR Acc
+- Amundi PEA Emergent (MSCI Emerging) ESG Transition UCITS ETF
+- Amundi PEA Monde MSCI World UCITS ETF Acc
+- Amundi PEA S&P 500 UCITS ETF Acc
+- BNP Paribas Easy S&P 500 UCITS ETF EUR Capitalisation
+- BNP Paribas Easy STOXX Europe 600 UCITS ETF Capitalisation
+
+Fonctionnalité attendue : valeur du portefeuille, plus/moins-value latente par ligne et globale,
+évolution dans le temps. Pas de filtre fondamental ni de signal technique sur ce module.
+
+---
+
+## 3. Module poche actions individuelles
+
+### 3.1 Univers d'investissement
+- **Classe d'actifs** : actions uniquement. Pas de crypto (exclue explicitement pour ne pas
+  complexifier le modèle de scoring — les cryptos n'ont pas d'indicateurs fondamentaux comparables).
+- **Marchés** : US et Europe, répartition cible ~70/30.
+- **Taille du portefeuille suivi** : 10 valeurs (retenu à la baisse par rapport à la fourchette
+  10-20 initialement envisagée, pour démarrer plus simple).
+
+### 3.2 Sélection des valeurs (validée)
+
+| Valeur | Ticker | Zone | Secteur | Rationnel |
+|---|---|---|---|---|
+| NVIDIA | NVDA | US | Semi-conducteurs / IA | Leader GPU et infrastructure IA |
+| Broadcom | AVGO | US | Semi-conducteurs / IA | Diversifié silicium custom IA + logiciel infra |
+| ASML | ASML | Europe (NL) | Semi-conducteurs | Quasi-monopole lithographie EUV |
+| Infineon | IFX | Europe (DE) | Semi-conducteurs | Power semiconductors, exposition IA/auto |
+| Microsoft | MSFT | US | IA appliquée / plateforme | Copilot, Azure, IA d'entreprise |
+| Alphabet | GOOGL | US | IA appliquée / plateforme | IA, cloud, puces TPU propriétaires |
+| Novo Nordisk | NVO | Europe (DK) | Pharma | Leader GLP-1 / obésité |
+| Eli Lilly | LLY | US | Pharma | Concurrent direct GLP-1, forte croissance |
+| AstraZeneca | AZN | Europe (UK) | Pharma | Pipeline oncologie, croissance BPA en tête du secteur |
+| Air Liquide | AI | Europe (FR) | Industrie | Gaz industriels, profil défensif stabilisateur |
+
+Répartition obtenue : 6 US / 4 Europe. 4 secteurs (semi-conducteurs/IA infra : 4 valeurs, IA
+appliquée : 2, pharma : 3, industrie : 1).
+
+Note méthodologique : cette sélection s'appuie sur des analyses d'institutions financières
+(JPMorgan, Jefferies, BofA, Wolfe Research) datant du premier semestre 2026. Elle reflète des
+points de vue d'analystes à un instant T, pas une garantie de performance future, et devra être
+revue au fil du temps.
+
+---
+
+## 4. Modèle de décision (poche actions)
+
+### 4.1 Principe général
+Le **fondamental filtre la qualité** des entreprises suivies (recalcul mensuel, car ces données
+évoluent lentement). Le **technique génère le signal du jour** (recalcul quotidien). Le technique
+est prioritaire dans le score final ; le fondamental sert de garde-fou qualité, pas de signal
+en soi.
+
+### 4.2 Filtre fondamental (mensuel)
+Indicateurs et seuils :
+- **PER** : seuils absolus adaptés à des valeurs de croissance — acceptable jusqu'à ~40 pour les
+  profils de forte croissance (ex. Nvidia, Novo Nordisk, Eli Lilly), plus proche de 20 attendu
+  pour les profils plus matures (ex. Air Liquide). Pas de comparaison sectorielle relative :
+  seuils fixes par profil de valeur.
+- Croissance du chiffre d'affaires sur 3 ans
+- Marge nette
+- Dette nette / EBITDA
+- Free cash flow (doit être positif)
+
+Sortie : un **score qualité** par valeur (échelle à définir en dev, ex. /100). Une valeur sous
+un seuil minimum est marquée "à risque" indépendamment de son signal technique — le signal
+technique n'est jamais affiché en "achat fort" si le fondamental est faible.
+
+### 4.3 Signal technique (quotidien)
+Indicateurs et seuils validés :
+- **Moyennes mobiles** : logique standard — croisement MM20/MM50 comme signal d'entrée/sortie,
+  MM200 comme indicateur de tendance de fond.
+- **RSI** : seuils classiques 30 (survente, signal d'achat potentiel) / 70 (surachat, signal de
+  vente potentiel).
+- **MACD** (momentum)
+- **Volume** (confirmation du mouvement)
+
+Sortie : un signal en **5 niveaux** : Achat fort / Achat / Neutre / Vente / Vente forte.
+
+### 4.4 Score composite affiché
+Le signal technique est pondéré par le score qualité fondamental. Un signal technique fort sur
+une valeur au fondamental faible est affiché avec un avertissement visuel distinct (ex. couleur
+d'alerte), plutôt que comme une recommandation pleine.
+
+### 4.5 Horizon de détention
+Moyen terme — de l'ordre de quelques mois par position, cohérent avec l'échéance de bilan à 1 an.
+
+---
+
+## 5. Gestion du risque (poche actions)
+
+- **Diversification**, avec seuils validés :
+  - poids maximum **10-15 %** par valeur individuelle
+  - poids maximum **35-40 % par secteur** (calibré pour tenir compte des 4 valeurs sur 10 déjà
+    positionnées en semi-conducteurs/IA infrastructure)
+  - alerte automatique en cas de dépassement de ces seuils
+- **Stop-loss / take-profit indicatifs** : repères à **-10 % / +20 %** par valeur (ratio 1:2),
+  calibrés sur un profil de risque équilibré. Ce sont des repères affichés, pas des ordres
+  automatiques.
+- **Profil de risque global** : équilibré.
+- Le module socle ETF n'est pas soumis à ces règles de risque (suivi passif uniquement).
+
+---
+
+## 6. Suivi de performance et bilan
+
+- **Journal des décisions réelles** : l'utilisateur saisit manuellement ses achats/ventes
+  effectifs (prix, date, quantité) pour que l'application calcule sa performance réelle, distincte
+  des signaux théoriques.
+- **Benchmark** : indice composite pondéré selon la répartition réelle US/Europe du portefeuille
+  suivi (à construire, ex. pondération S&P 500 / Euro Stoxx ou CAC 40 selon le poids réel des
+  valeurs de chaque zone).
+- **Points d'étape mensuels détaillés**, incluant :
+  - performance cumulée du portefeuille suivi vs benchmark
+  - taux de réussite des signaux (proportion de signaux d'achat ayant été profitables)
+  - volatilité du portefeuille suivi
+- **Bilan final à 1 an** : synthèse des mêmes métriques sur la période complète, avec comparaison
+  au benchmark et enseignements sur la fiabilité du modèle de scoring.
+
+---
+
+## 7. Sources de données
+
+- **Twelve Data** : source principale pour les prix et indicateurs techniques. Couverture large
+  (bourses US et européennes), quota gratuit de 800 requêtes/jour — largement suffisant pour
+  10-20 valeurs actualisées une fois par jour. Indicateurs techniques déjà calculés côté API,
+  ce qui simplifie le développement.
+- **Financial Modeling Prep** : source complémentaire pour les données fondamentales (ratios de
+  valorisation, bilans, comptes de résultat), Twelve Data étant plus limité sur ce volet.
+- Ces choix sont ajustables en phase de développement si les quotas gratuits s'avèrent
+  insuffisants à l'usage réel — c'est un point à valider empiriquement une fois l'app en marche.
+
+---
+
+## 8. Ce qui reste à définir avant le développement (phase 2)
+
+- Format exact de calcul du score composite (pondérations précises entre signal technique et
+  score qualité fondamental).
+- Composition exacte du benchmark mixte (pondération S&P 500 / indice européen selon le poids
+  réel 70/30 du portefeuille).
+- Seuils fondamentaux fins par valeur (au-delà du PER : niveaux exacts de marge nette, dette
+  nette/EBITDA attendus par profil de valeur).
+
+Ces points seront tranchés au fil du développement, en priorisant un premier modèle fonctionnel
+qu'on pourra ensuite affiner avec des données réelles.
